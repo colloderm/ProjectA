@@ -12,6 +12,7 @@ class AMLHeroCharacter;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FMLOnEnemyKilled, const AMLEnemyActor* /*Killed*/, bool /*bElite*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FMLOnEnemyShieldBroken, int32 /*EnemyIndex*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FMLOnEnemiesSplit, int32 /*SpawnedCount*/);
 
 // design §6.5 엘리트 특성. None = 일반 적.
 enum class EMLEliteTrait : uint8
@@ -46,6 +47,24 @@ struct FMLEnemyEntry
 	bool bRooted = false;                         // 보스 예고: 제자리에 서서 방향만 유지
 	bool bFlees = false;
 	bool bActive = false;
+	float SpawnHealthMult = 1.f; // 분열 개체가 이어받는 구역·탐욕 배율 (엘리트 배율 제외)
+	float SpawnSpeedMult = 1.f;
+};
+
+// design §6.5 분열 젤리: 피해 처리 도중 죽으므로 다음 틱에 스폰
+USTRUCT()
+struct FMLPendingSplit
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TSubclassOf<AMLEnemyActor> EnemyClass;
+
+	FVector Location = FVector::ZeroVector;
+	float HealthMult = 1.f;
+	float SpeedMult = 1.f;
+	float GoldMult = 1.f;
+	int32 Count = 0;
 };
 
 UCLASS()
@@ -60,7 +79,8 @@ public:
 	// 풀 한도에 도달하면 false 반환. HealthMult: 구역 배율, SpeedMult: 탐욕 (design §6.2.2), GoldMult: 구역 금화 가치.
 	bool SpawnEnemy(TSubclassOf<AMLEnemyActor> EnemyClass, const FVector& Location, float HealthMult = 1.f, float SpeedMult = 1.f, float GoldMult = 1.f,
 		EMLEliteTrait EliteTrait = EMLEliteTrait::None, int32* OutIndex = nullptr);
-	int32 GetActiveCount() const { return ActiveCount; }
+	// 스폰 대기 중인 분열 개체 포함: 마지막 젤리가 죽은 순간 방이 끝나지 않게
+	int32 GetActiveCount() const { return ActiveCount + PendingSplitCount; }
 	
 	// MaxRange(2D) 안에 활성 적이 없으면 INDEX_NONE. ExcludeIndices: 제외할 인덱스 (연쇄 대상).
 	int32 FindNearestEnemy(const FVector& Origin, float MaxRange, const TArray<int32>* ExcludeIndices = nullptr) const;
@@ -114,6 +134,7 @@ public:
 	void SetEnemyShield(int32 Index, float Shield);
 
 	FMLOnEnemyKilled OnEnemyKilled;
+	FMLOnEnemiesSplit OnEnemiesSplit; // 분열 개체를 스폰한 뒤 (실제로 나온 수, 0일 수도 있음)
 	FMLOnEnemyShieldBroken OnEnemyShieldBroken; // 피해 처리 도중에 불림: 듣는 쪽은 다음 틱으로 미룰 것
 
 protected:
@@ -123,9 +144,14 @@ private:
 	void ApplyContactDamage(AMLHeroCharacter* Hero, float Damage) const;
 	
 	void KillEnemy(FMLEnemyEntry& Entry);
+	void SpawnPendingSplits();
 
 	UPROPERTY()
 	TArray<FMLEnemyEntry> Enemies;
+
+	UPROPERTY()
+	TArray<FMLPendingSplit> PendingSplits;
+	int32 PendingSplitCount = 0;
 
 	TWeakObjectPtr<AMLHeroCharacter> CachedHero;
 	FMLFlowField FlowField; // design §6.5 장애물 회피 (M9-3d)
@@ -147,6 +173,7 @@ private:
 	static constexpr float ContactInterval = 0.5f;
 	static constexpr float GoldDropMinOffset = 50.f; // 금화는 경험치 보석 주위 링에 떨어짐, 보석 위에는 안 떨어짐
 	static constexpr float GoldScatterRadius = 120.f;
+	static constexpr float SplitScatterRadius = 70.f;
 	// design §6.5 엘리트
 	static constexpr float EliteHealthMult = 6.f;
 	static constexpr float EliteContactMult = 2.f;

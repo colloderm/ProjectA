@@ -81,6 +81,8 @@ bool UMLEnemySubsystem::SpawnEnemy(TSubclassOf<AMLEnemyActor> EnemyClass, const 
 	Slot->SlowTimeLeft = 0.f;
 	Slot->GoldMult = GoldMult;
 	Slot->bFlees = Defaults->bFleesFromHero;
+	Slot->SpawnHealthMult = HealthMult;
+	Slot->SpawnSpeedMult = SpeedMult;
 	Slot->bActive = true;
 	Slot->Actor->SetActorLocation(FlowField.FindOpenLocation(GetWorld(), Location)); // design §6.5: 장애물 안에는 스폰하지 않음
 	Slot->Actor->SetEliteLook(bElite);
@@ -97,6 +99,7 @@ void UMLEnemySubsystem::Tick(float DeltaTime)
 
 	HeroContactCooldown = FMath::Max(0.f, HeroContactCooldown - DeltaTime);
 	HeroSkillCooldown = FMath::Max(0.f, HeroSkillCooldown - DeltaTime);
+	if (PendingSplits.Num() > 0) SpawnPendingSplits();
 	if (ActiveCount == 0) return;
 
 	AMLHeroCharacter* Hero = CachedHero.Get();
@@ -384,10 +387,48 @@ void UMLEnemySubsystem::KillEnemy(FMLEnemyEntry& Entry)
 		}
 	}
 
+	// design §6.5 분열 젤리: 브로드캐스트 전에 대기열에 넣어야 방 종료 판정이 남은 개체를 셈
+	if (Enemy->SplitClass && Enemy->SplitCount > 0)
+	{
+		FMLPendingSplit& Split = PendingSplits.AddDefaulted_GetRef();
+		Split.EnemyClass = Enemy->SplitClass;
+		Split.Location = Loc;
+		Split.HealthMult = Entry.SpawnHealthMult;
+		Split.SpeedMult = Entry.SpawnSpeedMult;
+		Split.GoldMult = Entry.GoldMult;
+		Split.Count = Enemy->SplitCount;
+		PendingSplitCount += Split.Count;
+	}
+
 	Entry.bActive = false;
 	Entry.Actor->SetActorHiddenInGame(true);
 	--ActiveCount;
 	OnEnemyKilled.Broadcast(Enemy, bElite); // --ActiveCount 다음에: 리스너가 새 숫자를 보도록
+}
+
+void UMLEnemySubsystem::SpawnPendingSplits()
+{
+	// 대기 수를 먼저 비움: 스폰한 만큼 SpawnEnemy가 ActiveCount를 다시 올림
+	const TArray<FMLPendingSplit> Splits = MoveTemp(PendingSplits);
+	PendingSplits.Reset();
+	PendingSplitCount = 0;
+
+	int32 Spawned = 0;
+	int32 Failed = 0;
+	for (const FMLPendingSplit& Split : Splits)
+	{
+		for (int32 i = 0; i < Split.Count; ++i)
+		{
+			const float Angle = UE_TWO_PI * i / Split.Count + FMath::FRandRange(-0.3f, 0.3f);
+			const FVector Loc = Split.Location + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * SplitScatterRadius;
+			if (SpawnEnemy(Split.EnemyClass, Loc, Split.HealthMult, Split.SpeedMult, Split.GoldMult)) ++Spawned;
+			else ++Failed;
+		}
+	}
+
+	// MLVerify(M9-6a): 다음 마일스톤에서 제거
+	UE_LOG(LogTemp, Display, TEXT("[MLVerify] Split: spawned=%d failed=%d active=%d"), Spawned, Failed, ActiveCount);
+	OnEnemiesSplit.Broadcast(Spawned);
 }
 
 void UMLEnemySubsystem::SlowEnemy(int32 Index, float SpeedMultiplier, float Duration)
@@ -410,6 +451,8 @@ int32 UMLEnemySubsystem::ClearAll()
 		++Cleared;
 	}
 	ActiveCount = 0;
+	PendingSplits.Reset(); // 방이 끝난 뒤 분열 개체가 나오지 않게
+	PendingSplitCount = 0;
 	return Cleared;
 }
 

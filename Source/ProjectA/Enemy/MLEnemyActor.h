@@ -55,6 +55,13 @@ public:
 	// 황금 슬라임 (design §6.2.1): 영웅을 쫓지 않고 도망침
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy")
 	bool bFleesFromHero = false;
+
+	// design §6.5 분열 젤리 (M9-6a): 죽으면 이 적을 SplitCount마리 남김. 처치 할당량 밖이지만 모두 잡아야 방 종료
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Split")
+	TSubclassOf<AMLEnemyActor> SplitClass;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Split", meta = (ClampMin = "0", ClampMax = "5"))
+	int32 SplitCount = 3;
 	
 	// design §6.5 엘리트 외형: 액터 크기 + 오버레이 머티리얼 (비면 크기만)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Elite", meta = (ClampMin = "1"))
