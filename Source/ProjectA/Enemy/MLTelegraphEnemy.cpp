@@ -15,15 +15,8 @@ void AMLTelegraphEnemy::OnPoolSpawned(int32 InEnemyIndex, bool bInElite)
 
 void AMLTelegraphEnemy::OnPoolDespawned()
 {
-	// MLVerify(M9-6b): 다음 마일스톤에서 제거
-	if (bArmed && AttackType == EMLTelegraphAttack::Explode)
-	{
-		UE_LOG(LogTemp, Display, TEXT("[MLVerify] Bomb: removed while armed (no explosion)"));
-	}
-
 	GetWorldTimerManager().ClearTimer(AttackTimerHandle);
 	HideTelegraph(); // 예고 중에 죽으면 공격 취소
-	bArmed = false;
 	EnemyIndex = INDEX_NONE;
 }
 
@@ -45,7 +38,6 @@ void AMLTelegraphEnemy::TryAttack()
 	}
 
 	EnemySub->SetEnemyRooted(EnemyIndex, true);
-	bArmed = true;
 	AttackOrigin = GetActorLocation();
 	const FVector FloorOffset(0.f, 0.f, TelegraphZOffset);
 	if (AttackType == EMLTelegraphAttack::Arrow)
@@ -67,7 +59,6 @@ void AMLTelegraphEnemy::TryAttack()
 void AMLTelegraphEnemy::ExecuteAttack()
 {
 	HideTelegraph();
-	bArmed = false;
 	UMLEnemySubsystem* EnemySub = GetEnemySubsystem();
 	if (!IsSelfActive(EnemySub)) return;
 
@@ -77,14 +68,10 @@ void AMLTelegraphEnemy::ExecuteAttack()
 
 	if (AttackType == EMLTelegraphAttack::Explode)
 	{
-		// MLVerify(M9-6b): 다음 마일스톤에서 제거
-		UE_LOG(LogTemp, Display, TEXT("[MLVerify] Bomb: exploded hit=%d elite=%d"), bHit ? 1 : 0, bElite ? 1 : 0);
 		EnemySub->ExplodeEnemy(EnemyIndex); // OnPoolDespawned가 다시 불림
 		return;
 	}
 
-	// MLVerify(M9-6b): 다음 마일스톤에서 제거
-	UE_LOG(LogTemp, Display, TEXT("[MLVerify] Arrow: hit=%d elite=%d"), bHit ? 1 : 0, bElite ? 1 : 0);
 	EnemySub->SetEnemyRooted(EnemyIndex, false);
 	GetWorldTimerManager().SetTimer(AttackTimerHandle, this, &AMLTelegraphEnemy::TryAttack, AttackGap + FMath::FRandRange(0.f, AttackGapRandom), false);
 }

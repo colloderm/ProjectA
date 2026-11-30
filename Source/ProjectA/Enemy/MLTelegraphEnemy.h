@@ -69,7 +69,6 @@ private:
 	FVector AttackDir = FVector::ForwardVector; // 화살
 	int32 EnemyIndex = INDEX_NONE;
 	bool bElite = false;
-	bool bArmed = false; // 예고 중
 
 	static constexpr float RetrySeconds = 0.2f;       // 사거리 밖: 다가가며 다시 확인
 	static constexpr float FirstAttackDelayMax = 1.f; // 여러 마리가 동시에 쏘지 않게
