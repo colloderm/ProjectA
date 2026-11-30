@@ -117,6 +117,7 @@ void AMLRunGameMode::BeginPlay()
 	if (UMLEnemySubsystem* EnemySub = GetWorld()->GetSubsystem<UMLEnemySubsystem>())
 	{
 		EnemySub->OnEnemyKilled.AddUObject(this, &AMLRunGameMode::HandleEnemyKilled);
+		EnemySub->OnEnemiesSplit.AddUObject(this, &AMLRunGameMode::HandleEnemiesSplit);
 	}
 	if (UMLPickupSubsystem* PickupSub = GetWorld()->GetSubsystem<UMLPickupSubsystem>())
 	{
@@ -144,6 +145,8 @@ void AMLRunGameMode::StartRoom(EMLRoomType NewRoomType)
 
 	CurrentRoomType = NewRoomType;
 	RoomKills = 0;
+	RoomSplits = 0;
+	RoomSpawnCounts.Reset();
 	RoomSpawned = 0;
 	RoomSecondsLeft = 0;
 	RoomEliteCount = 0;
@@ -355,10 +358,11 @@ bool AMLRunGameMode::SpawnElite(const FVector& Location, EMLEliteTrait Trait)
 {
 	UMLEnemySubsystem* EnemySub = GetWorld()->GetSubsystem<UMLEnemySubsystem>();
 	const FMLZoneSpawnConfig Config = GetZoneSpawn();
-	if (!EnemySub || !Config.EnemyClass) return false;
+	const TSubclassOf<AMLEnemyActor> EnemyClass = Config.PickEnemyClass();
+	if (!EnemySub || !EnemyClass) return false;
 
 	const float GoldMult = Config.GoldMult * (CurrentRoomType == EMLRoomType::Elite ? EliteRoomGoldMult : 1.f);
-	return EnemySub->SpawnEnemy(Config.EnemyClass, Location, Config.HealthMult, RoomSpeedMult, GoldMult, Trait);
+	return EnemySub->SpawnEnemy(EnemyClass, Location, Config.HealthMult, RoomSpeedMult, GoldMult, Trait);
 }
 
 FVector AMLRunGameMode::GetRingLocation(const FVector& HeroLoc) const
@@ -410,7 +414,7 @@ void AMLRunGameMode::SpawnTick()
 	const AMLHeroCharacter* Hero = GetHero();
 	UMLEnemySubsystem* EnemySub = GetWorld()->GetSubsystem<UMLEnemySubsystem>();
 	const FMLZoneSpawnConfig Config = GetZoneSpawn();
-	if (!Hero || Hero->IsDead() || !EnemySub || !Config.EnemyClass) return;
+	if (!Hero || Hero->IsDead() || !EnemySub) return;
 
 	int32 MaxAlive = Config.MaxAlive;
 	if (CurrentRoomType == EMLRoomType::Gold) MaxAlive = FMath::Min(MaxAlive, GoldRoomMaxAlive);
@@ -420,8 +424,10 @@ void AMLRunGameMode::SpawnTick()
 	const FVector HeroLoc = Hero->GetActorLocation();
 	for (int32 k = 0; k < Config.SpawnPerTick && RoomSpawned < RoomQuota && EnemySub->GetActiveCount() < MaxAlive; ++k)
 	{
-		if (!EnemySub->SpawnEnemy(Config.EnemyClass, GetRingLocation(HeroLoc), Config.HealthMult, RoomSpeedMult, Config.GoldMult)) break;
+		const TSubclassOf<AMLEnemyActor> EnemyClass = Config.PickEnemyClass();
+		if (!EnemyClass || !EnemySub->SpawnEnemy(EnemyClass, GetRingLocation(HeroLoc), Config.HealthMult, RoomSpeedMult, Config.GoldMult)) break;
 		++RoomSpawned;
+		++RoomSpawnCounts.FindOrAdd(EnemyClass->GetFName());
 	}
 
 	// design §6.2: 일반 방은 처치 할당량의 EliteKillStep × k에서 엘리트를 섞음
@@ -445,9 +451,11 @@ void AMLRunGameMode::EndRoom()
 	const bool bCombatRoom = CurrentRoomType == EMLRoomType::Normal || CurrentRoomType == EMLRoomType::Elite || CurrentRoomType == EMLRoomType::Gold;
 	if (bCombatRoom && !bRoomHit) ++NoDamageRooms;
 
-	// MLVerify(M9-5): 다음 마일스톤에서 제거
-	UE_LOG(LogTemp, Display, TEXT("[MLVerify] Room end: zone=%d room=%d type=%d hit=%d noDamageRooms=%d"),
-		CurrentZone, CurrentRoom, static_cast<int32>(CurrentRoomType), bRoomHit ? 1 : 0, NoDamageRooms);
+	// MLVerify(M9-6a): 다음 마일스톤에서 제거
+	FString SpawnSummary;
+	for (const TPair<FName, int32>& Pair : RoomSpawnCounts) SpawnSummary += FString::Printf(TEXT(" %s=%d"), *Pair.Key.ToString(), Pair.Value);
+	UE_LOG(LogTemp, Display, TEXT("[MLVerify] Room end: zone=%d room=%d type=%d kills=%d splits=%d spawns:%s"),
+		CurrentZone, CurrentRoom, static_cast<int32>(CurrentRoomType), RoomKills, RoomSplits, *SpawnSummary);
 	
 	// ClearAll 전에: 정예 방은 엘리트가 모두 죽었을 때만 승리로 침 (시간 초과는 제외)
 	if (CurrentRoomType == EMLRoomType::Elite && IsRoomCleared()) ++EliteRoomsCleared;
@@ -876,7 +884,16 @@ bool AMLRunGameMode::IsRoomCleared() const
 int32 AMLRunGameMode::GetEnemiesLeft() const
 {
 	if (RoomQuota == MAX_int32) return 0; // 황금 / 정예 방은 처치 할당량이 없음
-	return FMath::Max(0, RoomQuota + GetRoomEliteTotal() - RoomKills);
+	return FMath::Max(0, RoomQuota + GetRoomEliteTotal() + RoomSplits - RoomKills);
+}
+
+void AMLRunGameMode::HandleEnemiesSplit(int32 SpawnedCount)
+{
+	if (RunState != EMLRunState::Combat) return;
+	RoomSplits += SpawnedCount;
+	OnRoomStateChanged.Broadcast(); // HUD "남은 적"
+	// 풀이 가득 차 하나도 못 나왔으면 마지막 처치에서 미뤄진 종료 판정을 여기서
+	if (IsRoomCleared()) GetWorldTimerManager().SetTimerForNextTick(this, &AMLRunGameMode::EndRoom);
 }
 
 bool AMLRunGameMode::GetEliteLocation(FVector& OutLocation) const

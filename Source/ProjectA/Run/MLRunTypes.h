@@ -35,8 +35,32 @@ struct FMLZoneSpawnConfig
 {
 	GENERATED_BODY()
 
+	// EnemyWeights가 비어 있을 때 쓰는 적
 	UPROPERTY(EditAnywhere, Category = "Spawn")
 	TSubclassOf<AMLEnemyActor> EnemyClass;
+
+	// design §6.5 (M9-6a): 이 구역에 섞이는 적과 가중치. 일반 적과 엘리트 모두 여기서 뽑음
+	UPROPERTY(EditAnywhere, Category = "Spawn")
+	TMap<TSubclassOf<AMLEnemyActor>, float> EnemyWeights;
+
+	TSubclassOf<AMLEnemyActor> PickEnemyClass() const
+	{
+		float Total = 0.f;
+		for (const TPair<TSubclassOf<AMLEnemyActor>, float>& Pair : EnemyWeights)
+		{
+			if (Pair.Key && Pair.Value > 0.f) Total += Pair.Value;
+		}
+		float Roll = FMath::FRand() * Total;
+		TSubclassOf<AMLEnemyActor> Picked = EnemyClass;
+		for (const TPair<TSubclassOf<AMLEnemyActor>, float>& Pair : EnemyWeights)
+		{
+			if (!Pair.Key || Pair.Value <= 0.f) continue;
+			Picked = Pair.Key; // 부동소수 오차로 끝까지 가면 마지막 항목
+			Roll -= Pair.Value;
+			if (Roll <= 0.f) break;
+		}
+		return Picked;
+	}
 
 	UPROPERTY(EditAnywhere, Category = "Spawn", meta = (ClampMin = "0.05"))
 	float SpawnInterval = 0.5f;

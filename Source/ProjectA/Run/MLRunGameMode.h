@@ -114,6 +114,7 @@ private:
 	void ClearGates();
 	void FinishRun(bool bExtracted);
 	void HandleEnemyKilled(const AMLEnemyActor* Killed, bool bElite);
+	void HandleEnemiesSplit(int32 SpawnedCount);
 	void SpawnChest(const FVector& Location, int32 Step);
 	void SetRunState(EMLRunState NewState);
 	void CloseRoomDamage();
@@ -331,6 +332,8 @@ private:
 	int32 EliteRoomsCleared = 0;						// 승리한 정예 방 (시간 초과는 제외)
 	float EnemyHealthScale = 1.f;						// design §6.5 용병 등급 보정 (적 HP와 영웅이 받는 피해)
 	int32 RoomKills = 0;
+	int32 RoomSplits = 0; // 분열로 생긴 적: "남은 적"에 더함 (처치는 RoomKills로 셈)
+	TMap<FName, int32> RoomSpawnCounts; // MLVerify(M9-6a): 종류별 스폰 수
 	int32 RoomSpawned = 0;
 	int32 RoomQuota = 0;
 	int32 RoomSecondsLeft = 0;
