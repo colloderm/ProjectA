@@ -146,7 +146,6 @@ void AMLRunGameMode::StartRoom(EMLRoomType NewRoomType)
 	CurrentRoomType = NewRoomType;
 	RoomKills = 0;
 	RoomSplits = 0;
-	RoomSpawnCounts.Reset();
 	RoomSpawned = 0;
 	RoomSecondsLeft = 0;
 	RoomEliteCount = 0;
@@ -427,7 +426,6 @@ void AMLRunGameMode::SpawnTick()
 		const TSubclassOf<AMLEnemyActor> EnemyClass = Config.PickEnemyClass();
 		if (!EnemyClass || !EnemySub->SpawnEnemy(EnemyClass, GetRingLocation(HeroLoc), Config.HealthMult, RoomSpeedMult, Config.GoldMult)) break;
 		++RoomSpawned;
-		++RoomSpawnCounts.FindOrAdd(EnemyClass->GetFName());
 	}
 
 	// design §6.2: 일반 방은 처치 할당량의 EliteKillStep × k에서 엘리트를 섞음
@@ -451,12 +449,6 @@ void AMLRunGameMode::EndRoom()
 	const bool bCombatRoom = CurrentRoomType == EMLRoomType::Normal || CurrentRoomType == EMLRoomType::Elite || CurrentRoomType == EMLRoomType::Gold;
 	if (bCombatRoom && !bRoomHit) ++NoDamageRooms;
 
-	// MLVerify(M9-6a): 다음 마일스톤에서 제거
-	FString SpawnSummary;
-	for (const TPair<FName, int32>& Pair : RoomSpawnCounts) SpawnSummary += FString::Printf(TEXT(" %s=%d"), *Pair.Key.ToString(), Pair.Value);
-	UE_LOG(LogTemp, Display, TEXT("[MLVerify] Room end: zone=%d room=%d type=%d kills=%d splits=%d spawns:%s"),
-		CurrentZone, CurrentRoom, static_cast<int32>(CurrentRoomType), RoomKills, RoomSplits, *SpawnSummary);
-	
 	// ClearAll 전에: 정예 방은 엘리트가 모두 죽었을 때만 승리로 침 (시간 초과는 제외)
 	if (CurrentRoomType == EMLRoomType::Elite && IsRoomCleared()) ++EliteRoomsCleared;
 	

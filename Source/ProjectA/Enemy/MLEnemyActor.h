@@ -56,6 +56,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy")
 	bool bFleesFromHero = false;
 
+	// design §6.5 해골 궁수 (M9-6b): 영웅과 이 거리(2D) 안이면 더 다가오지 않음. 0 = 끝까지 쫓음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy", meta = (ClampMin = "0"))
+	float KeepDistance = 0.f;
+
 	// design §6.5 분열 젤리 (M9-6a): 죽으면 이 적을 SplitCount마리 남김. 처치 할당량 밖이지만 모두 잡아야 방 종료
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enemy|Split")
 	TSubclassOf<AMLEnemyActor> SplitClass;
@@ -72,6 +76,10 @@ public:
 
 	// 풀링된 액터는 스폰될 때마다 일반/엘리트로 전환됨.
 	void SetEliteLook(bool bElite);
+
+	// 풀에서 활성화된 직후 / 처치·정리·퇴각으로 비활성화된 직후 (M9-6b 예고 공격 적). 기본은 아무것도 안 함
+	virtual void OnPoolSpawned(int32 InEnemyIndex, bool bInElite) {}
+	virtual void OnPoolDespawned() {}
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

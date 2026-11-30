@@ -81,6 +81,7 @@ bool UMLEnemySubsystem::SpawnEnemy(TSubclassOf<AMLEnemyActor> EnemyClass, const 
 	Slot->SlowTimeLeft = 0.f;
 	Slot->GoldMult = GoldMult;
 	Slot->bFlees = Defaults->bFleesFromHero;
+	Slot->KeepDistance = Defaults->KeepDistance;
 	Slot->SpawnHealthMult = HealthMult;
 	Slot->SpawnSpeedMult = SpeedMult;
 	Slot->bActive = true;
@@ -89,7 +90,9 @@ bool UMLEnemySubsystem::SpawnEnemy(TSubclassOf<AMLEnemyActor> EnemyClass, const 
 	Slot->Actor->SetActorHiddenInGame(false);
 	++ActiveCount;
 
-	if (OutIndex) *OutIndex = static_cast<int32>(Slot - Enemies.GetData());
+	const int32 Index = static_cast<int32>(Slot - Enemies.GetData());
+	Slot->Actor->OnPoolSpawned(Index, bElite);
+	if (OutIndex) *OutIndex = Index;
 	return true;
 }
 
@@ -167,12 +170,14 @@ void UMLEnemySubsystem::Tick(float DeltaTime)
 			}
 			// design §6.5: 쫓는 적은 흐름장으로 장애물을 돌아옴 (장애물이 없으면 직선), 도망치는 적은 반대 방향
 			const FVector MoveDir = Entry.bFlees ? -ToHero.GetSafeNormal() : FlowField.GetMoveDir(Loc, HeroLoc);
-			const FVector Velocity = MoveDir * Entry.MoveSpeed * SpeedMul + Push * SeparationStrength;
+			// 해골 궁수: 거리 안이면 영웅을 바라본 채 멈춤 (밀어내기는 그대로)
+			const bool bHolding = Entry.KeepDistance > 0.f && DistSq < FMath::Square(Entry.KeepDistance);
+			const FVector Velocity = (bHolding ? FVector::ZeroVector : MoveDir * Entry.MoveSpeed * SpeedMul) + Push * SeparationStrength;
 			FVector Next = Loc + Velocity * DeltaTime;
 			Next.Z = HeroLoc.Z; // shortcut: 평평한 맵 전용; 경기장에 높낮이가 생기면 지면 트레이스 추가
 			Loc = FlowField.Slide(World, Loc, Next); // 밀어내기로도 벽 안에 들어가지 않음
 
-			Entry.Actor->SetActorLocationAndRotation(Loc, MoveDir.Rotation());
+			Entry.Actor->SetActorLocationAndRotation(Loc, (bHolding ? ToHero.GetSafeNormal() : MoveDir).Rotation());
 		}
 
 		if (Entry.ContactDamage > 0.f && DistSq < FMath::Square(ContactRadius + Entry.BodyRadius))
@@ -362,7 +367,7 @@ TMap<FName, float> UMLEnemySubsystem::TakeRoomDamage()
 	return Taken;
 }
 
-void UMLEnemySubsystem::KillEnemy(FMLEnemyEntry& Entry)
+void UMLEnemySubsystem::KillEnemy(FMLEnemyEntry& Entry, bool bDrops)
 {
 	const AMLEnemyActor* Enemy = Entry.Actor;
 	const FVector Loc = Enemy->GetActorLocation();
@@ -372,7 +377,8 @@ void UMLEnemySubsystem::KillEnemy(FMLEnemyEntry& Entry)
 	const int32 CoinCount = bElite ? EliteCoinCount : (FMath::FRand() < Enemy->GoldChance ? Enemy->GoldDropCount : 0);
 	const int32 CoinValue = FMath::Max(1, FMath::RoundToInt(Enemy->GoldValue * Entry.GoldMult));
 
-	if (UMLPickupSubsystem* PickupSub = GetWorld()->GetSubsystem<UMLPickupSubsystem>())
+	UMLPickupSubsystem* PickupSub = bDrops ? GetWorld()->GetSubsystem<UMLPickupSubsystem>() : nullptr;
+	if (PickupSub)
 	{
 		PickupSub->SpawnGem(Enemy->XPGemClass, Loc, XP);
 
@@ -403,6 +409,7 @@ void UMLEnemySubsystem::KillEnemy(FMLEnemyEntry& Entry)
 	Entry.bActive = false;
 	Entry.Actor->SetActorHiddenInGame(true);
 	--ActiveCount;
+	Entry.Actor->OnPoolDespawned();
 	OnEnemyKilled.Broadcast(Enemy, bElite); // --ActiveCount 다음에: 리스너가 새 숫자를 보도록
 }
 
@@ -414,7 +421,6 @@ void UMLEnemySubsystem::SpawnPendingSplits()
 	PendingSplitCount = 0;
 
 	int32 Spawned = 0;
-	int32 Failed = 0;
 	for (const FMLPendingSplit& Split : Splits)
 	{
 		for (int32 i = 0; i < Split.Count; ++i)
@@ -422,12 +428,9 @@ void UMLEnemySubsystem::SpawnPendingSplits()
 			const float Angle = UE_TWO_PI * i / Split.Count + FMath::FRandRange(-0.3f, 0.3f);
 			const FVector Loc = Split.Location + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * SplitScatterRadius;
 			if (SpawnEnemy(Split.EnemyClass, Loc, Split.HealthMult, Split.SpeedMult, Split.GoldMult)) ++Spawned;
-			else ++Failed;
 		}
 	}
 
-	// MLVerify(M9-6a): 다음 마일스톤에서 제거
-	UE_LOG(LogTemp, Display, TEXT("[MLVerify] Split: spawned=%d failed=%d active=%d"), Spawned, Failed, ActiveCount);
 	OnEnemiesSplit.Broadcast(Spawned);
 }
 
@@ -448,6 +451,7 @@ int32 UMLEnemySubsystem::ClearAll()
 		if (!Entry.bActive || !Entry.Actor) continue;
 		Entry.bActive = false;
 		Entry.Actor->SetActorHiddenInGame(true);
+		Entry.Actor->OnPoolDespawned();
 		++Cleared;
 	}
 	ActiveCount = 0;
@@ -461,8 +465,17 @@ void UMLEnemySubsystem::RemoveEnemy(int32 Index)
 	if (!IsEnemyActive(Index)) return;
 
 	Enemies[Index].bActive = false;
-	if (Enemies[Index].Actor) Enemies[Index].Actor->SetActorHiddenInGame(true);
+	if (Enemies[Index].Actor)
+	{
+		Enemies[Index].Actor->SetActorHiddenInGame(true);
+		Enemies[Index].Actor->OnPoolDespawned();
+	}
 	--ActiveCount;
+}
+
+void UMLEnemySubsystem::ExplodeEnemy(int32 Index)
+{
+	if (IsEnemyActive(Index) && Enemies[Index].Actor) KillEnemy(Enemies[Index], false);
 }
 
 float UMLEnemySubsystem::GetEnemyHealthPercent(int32 Index) const
