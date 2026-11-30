@@ -46,6 +46,7 @@ struct FMLEnemyEntry
 	float ForcedTimeLeft = 0.f;
 	bool bRooted = false;                         // 보스 예고: 제자리에 서서 방향만 유지
 	bool bFlees = false;
+	float KeepDistance = 0.f; // 해골 궁수: 이 거리 안이면 멈춤
 	bool bActive = false;
 	float SpawnHealthMult = 1.f; // 분열 개체가 이어받는 구역·탐욕 배율 (엘리트 배율 제외)
 	float SpawnSpeedMult = 1.f;
@@ -114,6 +115,8 @@ public:
 	
 	// 강적 퇴각: 드롭도 처치 알림도 없이 사라짐
 	void RemoveEnemy(int32 Index);
+	// design §6.5 폭탄 고블린 (M9-6b) 자폭: 처치로 셈(방 종료 판정)하지만 경험치·금화 없음
+	void ExplodeEnemy(int32 Index);
 
 	// 보스 제어 (design §6.5)
 	bool IsEnemyActive(int32 Index) const { return Enemies.IsValidIndex(Index) && Enemies[Index].bActive; }
@@ -143,7 +146,7 @@ protected:
 private:
 	void ApplyContactDamage(AMLHeroCharacter* Hero, float Damage) const;
 	
-	void KillEnemy(FMLEnemyEntry& Entry);
+	void KillEnemy(FMLEnemyEntry& Entry, bool bDrops = true);
 	void SpawnPendingSplits();
 
 	UPROPERTY()
