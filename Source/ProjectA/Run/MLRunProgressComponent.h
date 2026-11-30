@@ -40,7 +40,12 @@ public:
 
 	int32 GetRunLevel() const { return RunLevel; }
 	float GetRunXP() const { return RunXP; }
-	float GetXPToNext() const { return 5.f + 8.f * (RunLevel - 1); } // design §6.4
+	// design §6.4 (M9-8a): Base + Linear × (L−1) + Quadratic × (L−1)²
+	float GetXPToNext() const
+	{
+		const float Steps = static_cast<float>(RunLevel - 1);
+		return XPBase + XPLinear * Steps + XPQuadratic * Steps * Steps;
+	}
 
 	// 레벨업 위젯 API
 	int32 GetChoiceCount() const { return Choices.Num(); }
@@ -112,6 +117,16 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Run")
 	TObjectPtr<UDataTable> PassiveTable;
 	
+	// design §6.4 판 레벨 요구 경험치 (M9-8a). 2026-11-30 측정: 0.75면 보스 앞 Lv33 → 1.1로 약 Lv30
+	UPROPERTY(EditDefaultsOnly, Category = "Run|XP", meta = (ClampMin = "1"))
+	float XPBase = 5.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Run|XP", meta = (ClampMin = "0"))
+	float XPLinear = 8.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Run|XP", meta = (ClampMin = "0"))
+	float XPQuadratic = 1.1f;
+
 	// 레벨업에 제안되는 BP_Skill_* 클래스
 	UPROPERTY(EditDefaultsOnly, Category = "Run")
 	TArray<TSubclassOf<UMLAutoSkill>> AutoSkillPool;

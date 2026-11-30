@@ -587,6 +587,9 @@ void UMLRunProgressComponent::EvolveSkill(UMLAutoSkill* OldSkill)
 	OldSkill->Release();
 	OwnedSkills[SlotIndex] = Evolved; // 같은 슬롯 (design §6.4.1)
 	Evolved->Acquire(GetOwner());
+
+	// MLVerify(M9-8a): 다음 마일스톤에서 제거
+	UE_LOG(LogTemp, Display, TEXT("[MLVerify] Evolve: %s level=%d"), *Evolved->GetClass()->GetName(), RunLevel);
 }
 
 void UMLRunProgressComponent::ApplyLevelUpChoice(const FMLLevelUpChoice& Picked)

@@ -10,6 +10,11 @@
 #include "Guild/MLGuildSettings.h"
 #include "UI/MLDamageRowWidget.h"
 
+namespace
+{
+	constexpr int32 ItemsPerLine = 5; // 결과 화면 장비 줄 한 줄에 들어가는 이름 수
+}
+
 void UMLRunResultWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
@@ -54,7 +59,29 @@ void UMLRunResultWidget::Setup(const FMLRunSummary& Summary)
 	FText ItemLine = FText::GetEmpty();
 	if (Summary.bExtracted && Reward.ItemNames.Num() > 0)
 	{
-		const FText Names = FText::Join(FText::FromString(TEXT(", ")), Reward.ItemNames);
+		// 같은 장비는 "이름 ×N"으로 묶고 ItemsPerLine개마다 줄바꿈: 한 줄이 길면 패널 전체가 넓어져 화면 밖으로 잘림
+		TArray<FText> Unique;
+		TArray<int32> Counts;
+		for (const FText& Name : Reward.ItemNames)
+		{
+			const int32 Found = Unique.IndexOfByPredicate([&Name](const FText& Other) { return Other.EqualTo(Name); });
+			if (Found == INDEX_NONE)
+			{
+				Unique.Add(Name);
+				Counts.Add(1);
+			}
+			else
+			{
+				++Counts[Found];
+			}
+		}
+		FString NameList;
+		for (int32 i = 0; i < Unique.Num(); ++i)
+		{
+			if (i > 0) NameList += (i % ItemsPerLine == 0) ? TEXT(",\n") : TEXT(", ");
+			NameList += Counts[i] > 1 ? FString::Printf(TEXT("%s ×%d"), *Unique[i].ToString(), Counts[i]) : Unique[i].ToString();
+		}
+		const FText Names = FText::FromString(NameList);
 		ItemLine = Reward.AutoSoldGold > 0
 			? FText::Format(NSLOCTEXT("ML", "ResultItemsSold", "\n장비 획득: {0} (보관함 가득: +{1}G 자동 판매)"), Names, FText::AsNumber(Reward.AutoSoldGold))
 			: FText::Format(NSLOCTEXT("ML", "ResultItems", "\n장비 획득: {0}"), Names);
