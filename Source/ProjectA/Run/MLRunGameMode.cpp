@@ -3,7 +3,9 @@
 #include "MLRunGameMode.h"
 
 #include "MLPickupActor.h"
+#include "AbilitySystemComponent.h"
 #include "Blueprint/UserWidget.h"
+#include "GAS/MLAttributeSet.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Enemy/MLEnemyActor.h"
 #include "Enemy/MLBossActor.h"
@@ -42,11 +44,30 @@ namespace
 		}));
 }
 
+TSubclassOf<AMLEnemyActor> FMLZoneSpawnConfig::PickEnemyClass() const
+{
+	float Total = 0.f;
+	for (const TPair<TSubclassOf<AMLEnemyActor>, float>& Pair : EnemyWeights)
+	{
+		if (Pair.Key && Pair.Value > 0.f) Total += Pair.Value;
+	}
+	float Roll = FMath::FRand() * Total;
+	TSubclassOf<AMLEnemyActor> Picked = EnemyClass;
+	for (const TPair<TSubclassOf<AMLEnemyActor>, float>& Pair : EnemyWeights)
+	{
+		if (!Pair.Key || Pair.Value <= 0.f) continue;
+		Picked = Pair.Key; // 부동소수 오차로 끝까지 가면 마지막 항목
+		Roll -= Pair.Value;
+		if (Roll <= 0.f) break;
+	}
+	return Picked;
+}
+
 AMLRunGameMode::AMLRunGameMode()
 {
 	PrimaryActorTick.bCanEverTick = false;
 
-	RoomsPerZone = { 3, 3, 2 }; // design §6.2 (3구역 다음은 보스 방, M6-4)
+	RoomsPerZone = { 4, 4, 3 }; // design §6.2 (3구역 다음은 보스 방, M6-4). M9-8a: 휴식터 기회를 늘려 3단계 진화가 가능하게
 
 	ZoneSpawns.SetNum(3);
 	ZoneSpawns[0].SpawnInterval = 0.5f;  ZoneSpawns[0].SpawnPerTick = 2; ZoneSpawns[0].MaxAlive = 120; ZoneSpawns[0].HealthMult = 1.0f;
@@ -480,6 +501,18 @@ void AMLRunGameMode::HandleGemsCollected()
 	// design §6.2.3: 강적을 이겼으면 장비를 고른 뒤 포털이 열림
 	const AMLHeroCharacter* Hero = GetHero();
 	UMLRunProgressComponent* RunProgress = Hero ? Hero->GetRunProgress() : nullptr;
+
+	// MLVerify(M9-8a): 다음 마일스톤에서 제거. 보석을 다 흡수한 뒤라 이 방 경험치까지 반영된 레벨
+	if (RunProgress)
+	{
+		const UAbilitySystemComponent* ASC = Hero->GetAbilitySystemComponent();
+		UE_LOG(LogTemp, Display, TEXT("[MLVerify] Room end: zone=%d room=%d type=%s level=%d time=%.0fs hp=%.0f/%.0f kills=%d"),
+			CurrentZone, CurrentRoom, *StaticEnum<EMLRoomType>()->GetNameStringByValue(static_cast<int64>(CurrentRoomType)),
+			RunProgress->GetRunLevel(), GetWorld()->GetTimeSeconds() - RunStartSeconds,
+			ASC ? ASC->GetNumericAttribute(UMLAttributeSet::GetHealthAttribute()) : 0.f,
+			ASC ? ASC->GetNumericAttribute(UMLAttributeSet::GetMaxHealthAttribute()) : 0.f, RoomKills);
+	}
+
 	if (bGhostDefeated && RunProgress)
 	{
 		bGhostDefeated = false;
@@ -520,6 +553,12 @@ void AMLRunGameMode::OpenGates()
 	{
 		RollPortalTypes(bLastRoom, PortalTypes);
 	}
+
+	// MLVerify(M9-8a): 다음 마일스톤에서 제거. 휴식터가 실제로 얼마나 나오는지
+	FString PortalNames;
+	for (const EMLRoomType Type : PortalTypes) PortalNames += TEXT(" ") + StaticEnum<EMLRoomType>()->GetNameStringByValue(static_cast<int64>(Type));
+	UE_LOG(LogTemp, Display, TEXT("[MLVerify] Portals: zone=%d room=%d after=%s ->%s"), CurrentZone, CurrentRoom,
+		*StaticEnum<EMLRoomType>()->GetNameStringByValue(static_cast<int64>(CurrentRoomType)), *PortalNames);
 	// design §7.3 겁쟁이 (M9-4): 구역의 첫 방 뒤에도 탈출 문
 	const bool bCowardDoor = !bLastRoom && CurrentRoom == 1 && HasPersonality(EMLPersonality::Coward);
 	SpawnGates(PortalTypes, bLastRoom || bCowardDoor);

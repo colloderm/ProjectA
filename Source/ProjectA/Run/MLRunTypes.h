@@ -43,24 +43,8 @@ struct FMLZoneSpawnConfig
 	UPROPERTY(EditAnywhere, Category = "Spawn")
 	TMap<TSubclassOf<AMLEnemyActor>, float> EnemyWeights;
 
-	TSubclassOf<AMLEnemyActor> PickEnemyClass() const
-	{
-		float Total = 0.f;
-		for (const TPair<TSubclassOf<AMLEnemyActor>, float>& Pair : EnemyWeights)
-		{
-			if (Pair.Key && Pair.Value > 0.f) Total += Pair.Value;
-		}
-		float Roll = FMath::FRand() * Total;
-		TSubclassOf<AMLEnemyActor> Picked = EnemyClass;
-		for (const TPair<TSubclassOf<AMLEnemyActor>, float>& Pair : EnemyWeights)
-		{
-			if (!Pair.Key || Pair.Value <= 0.f) continue;
-			Picked = Pair.Key; // 부동소수 오차로 끝까지 가면 마지막 항목
-			Roll -= Pair.Value;
-			if (Roll <= 0.f) break;
-		}
-		return Picked;
-	}
+	// 본문은 MLRunGameMode.cpp: TSubclassOf 변환에 AMLEnemyActor 전체 정의가 필요해서 헤더에 두면 이 헤더만 쓰는 파일이 컴파일 실패
+	TSubclassOf<AMLEnemyActor> PickEnemyClass() const;
 
 	UPROPERTY(EditAnywhere, Category = "Spawn", meta = (ClampMin = "0.05"))
 	float SpawnInterval = 0.5f;
